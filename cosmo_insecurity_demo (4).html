@@ -1,0 +1,1299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>COSMO INSECURITY — Live DDoS Detection Demo</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&family=Bebas+Neue&display=swap');
+
+  :root {
+    --red:        #e8192c;
+    --red-dim:    rgba(232,25,44,0.15);
+    --red-mid:    rgba(232,25,44,0.35);
+    --red-glow:   rgba(232,25,44,0.6);
+    --white:      #ffffff;
+    --off-white:  rgba(255,255,255,0.85);
+    --muted:      rgba(255,255,255,0.35);
+    --faint:      rgba(255,255,255,0.08);
+    --bg:         #060606;
+    --card:       #0e0e0e;
+    --border:     rgba(255,255,255,0.07);
+    --border-red: rgba(232,25,44,0.25);
+    --green:      #22c55e;
+    --amber:      #f59e0b;
+    --blue:       #38bdf8;
+    --mono:       'Share Tech Mono', monospace;
+    --display:    'Bebas Neue', cursive;
+    --body:       'Rajdhani', sans-serif;
+  }
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--off-white);
+    font-family: var(--body);
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Noise texture overlay ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.6;
+  }
+
+  /* ── Red corner accent ── */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0; right: 0;
+    width: 320px;
+    height: 320px;
+    background: radial-gradient(circle at top right, rgba(232,25,44,0.12) 0%, transparent 65%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ══ HEADER ══ */
+  header {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    height: 52px;
+    border-bottom: 1px solid var(--border-red);
+    background: rgba(6,6,6,0.95);
+    flex-shrink: 0;
+  }
+
+  /* Red accent bar at very top */
+  header::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--red) 0%, rgba(232,25,44,0.4) 60%, transparent 100%);
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .logo-shield {
+    width: 30px;
+    height: 34px;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .logo-shield svg { width: 100%; height: 100%; }
+
+  .logo-text {
+    font-family: var(--display);
+    font-size: 22px;
+    letter-spacing: 4px;
+    color: var(--white);
+    line-height: 1;
+  }
+
+  .logo-sub {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--red);
+    letter-spacing: 3px;
+    margin-top: 1px;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .status-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  .pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  .header-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+  }
+
+  /* ══ MAIN LAYOUT ══ */
+  main {
+    position: relative;
+    z-index: 5;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 20px;
+    gap: 12px;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* ── Section label ── */
+  .sec-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--red);
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .sec-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-red);
+  }
+
+  /* ══ PAGE TITLE ══ */
+  .page-title {
+    text-align: center;
+    flex-shrink: 0;
+  }
+
+  .page-title h1 {
+    font-family: var(--display);
+    font-size: clamp(20px, 2.5vw, 32px);
+    letter-spacing: 4px;
+    color: var(--white);
+    line-height: 1;
+  }
+
+  .page-title h1 em {
+    color: var(--red);
+    font-style: normal;
+  }
+
+  .page-title p {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    margin-top: 4px;
+  }
+
+  /* ══ METRICS ROW ══ */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .metric-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+
+  .metric-card:hover { border-color: var(--border-red); }
+
+  .metric-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0;
+    width: 100%;
+    height: 2px;
+    background: linear-gradient(90deg, var(--red) 0%, transparent 100%);
+  }
+
+  .metric-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .metric-value {
+    font-family: var(--display);
+    font-size: clamp(22px, 2.2vw, 30px);
+    line-height: 1;
+    color: var(--white);
+    letter-spacing: 1px;
+  }
+
+  .metric-value.red    { color: var(--red); }
+  .metric-value.green  { color: var(--green); }
+  .metric-value.blue   { color: var(--blue); }
+  .metric-value.amber  { color: var(--amber); }
+
+  .metric-sub {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* ══ BODY GRID ══ */
+  .body-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .col-left, .col-right {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ══ CARD ══ */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 3px;
+    height: 100%;
+    background: linear-gradient(180deg, var(--red) 0%, transparent 100%);
+  }
+
+  .card-title {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    padding-left: 4px;
+  }
+
+  /* ══ SIMULATOR ══ */
+  .sim-card {
+    flex-shrink: 0;
+  }
+
+  .traffic-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 20px;
+    margin-bottom: 14px;
+  }
+
+  .control-group label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .ctrl-val {
+    font-family: var(--display);
+    font-size: 15px;
+    color: var(--white);
+    letter-spacing: 1px;
+  }
+
+  .control-group input[type=range] {
+    width: 100%;
+    -webkit-appearance: none;
+    height: 3px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .control-group input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--red);
+    cursor: pointer;
+    box-shadow: 0 0 10px var(--red-glow);
+    transition: transform 0.15s;
+  }
+
+  .control-group input[type=range]::-webkit-slider-thumb:hover {
+    transform: scale(1.25);
+  }
+
+  .detect-btn {
+    width: 100%;
+    padding: 11px;
+    background: var(--red-dim);
+    border: 1px solid var(--red);
+    border-radius: 4px;
+    color: var(--white);
+    font-family: var(--display);
+    font-size: 16px;
+    letter-spacing: 4px;
+    cursor: pointer;
+    transition: all 0.25s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .detect-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.06) 50%, transparent 100%);
+    transform: translateX(-100%);
+    transition: transform 0.4s ease;
+  }
+
+  .detect-btn:hover::after { transform: translateX(100%); }
+
+  .detect-btn:hover {
+    background: rgba(232,25,44,0.25);
+    box-shadow: 0 0 20px rgba(232,25,44,0.3);
+  }
+
+  .detect-btn.attack-mode {
+    animation: btn-pulse 1s ease-in-out infinite;
+  }
+
+  .detect-btn.stop-mode {
+    background: rgba(255,255,255,0.05);
+    border-color: rgba(255,255,255,0.3);
+    color: var(--muted);
+  }
+
+  .detect-btn.stop-mode:hover {
+    background: rgba(255,255,255,0.08);
+    box-shadow: 0 0 16px rgba(255,255,255,0.1);
+  }
+
+  @keyframes btn-pulse {
+    0%, 100% { box-shadow: 0 0 12px rgba(232,25,44,0.4); }
+    50% { box-shadow: 0 0 28px rgba(232,25,44,0.7); }
+  }
+
+  /* ── Result Box ── */
+  .detection-result {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 4px;
+    border: 1px solid rgba(34,197,94,0.25);
+    background: rgba(34,197,94,0.05);
+    text-align: center;
+    transition: all 0.4s;
+  }
+
+  .detection-result.attack {
+    border-color: var(--red);
+    background: var(--red-dim);
+    animation: alert-flash 0.4s ease;
+  }
+
+  @keyframes alert-flash {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.01); }
+  }
+
+  .result-label {
+    font-family: var(--display);
+    font-size: clamp(16px, 1.8vw, 22px);
+    font-weight: 700;
+    letter-spacing: 3px;
+    margin-bottom: 4px;
+  }
+
+  .result-label.benign { color: var(--green); }
+  .result-label.attack { color: var(--red); text-shadow: 0 0 20px rgba(232,25,44,0.5); }
+
+  .result-conf {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  /* ══ LIVE FEED ══ */
+  .feed-card {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .feed-header {
+    display: grid;
+    grid-template-columns: 72px 1fr 1fr 64px 64px;
+    gap: 6px;
+    padding: 0 10px 7px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    letter-spacing: 1px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+    flex-shrink: 0;
+  }
+
+  .traffic-feed {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-height: 0;
+  }
+
+  .traffic-feed::-webkit-scrollbar { width: 3px; }
+  .traffic-feed::-webkit-scrollbar-track { background: transparent; }
+  .traffic-feed::-webkit-scrollbar-thumb { background: var(--border-red); border-radius: 2px; }
+
+  .feed-row {
+    display: grid;
+    grid-template-columns: 72px 1fr 1fr 64px 64px;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 10px;
+    background: var(--faint);
+    animation: row-in 0.25s ease;
+    transition: background 0.2s;
+  }
+
+  .feed-row:hover { background: rgba(255,255,255,0.04); }
+
+  @keyframes row-in {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .feed-row.attack-row { background: rgba(232,25,44,0.07); }
+  .feed-row.attack-row:hover { background: rgba(232,25,44,0.11); }
+
+  .feed-col { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed-col.hl { color: var(--white); }
+
+  .badge {
+    padding: 2px 6px;
+    border-radius: 2px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-align: center;
+  }
+
+  .badge.benign { background: rgba(34,197,94,0.12); color: var(--green); }
+  .badge.attack { background: var(--red-dim); color: var(--red); }
+
+  /* ══ RIGHT COLUMN ══ */
+
+  /* Timeline */
+  .timeline-card {
+    flex-shrink: 0;
+  }
+
+  .timeline-container {
+    height: 90px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  canvas#timeline { width: 100%; height: 100%; }
+
+  /* Feature Importance */
+  .features-card {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .feature-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1;
+    overflow: hidden;
+    justify-content: space-between;
+  }
+
+  .feature-row {
+    display: grid;
+    grid-template-columns: 150px 1fr 42px;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .feature-name {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: 0.5px;
+  }
+
+  .feature-bar-bg {
+    height: 5px;
+    background: rgba(255,255,255,0.04);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .feature-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 1s ease;
+  }
+
+  .feature-pct {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--red);
+    text-align: right;
+  }
+
+  /* Confusion Matrix */
+  .cm-grid {
+    display: grid;
+    grid-template-columns: 64px 1fr 1fr;
+    grid-template-rows: 22px 1fr 1fr;
+    gap: 6px;
+  }
+
+  .cm-header {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    letter-spacing: 0.5px;
+  }
+
+  .cm-row-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    letter-spacing: 0.5px;
+  }
+
+  .cm-cell {
+    border-radius: 4px;
+    padding: 10px 6px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+
+  .cm-cell.tp { background: rgba(232,25,44,0.1);   border: 1px solid rgba(232,25,44,0.25); }
+  .cm-cell.tn { background: rgba(34,197,94,0.08);   border: 1px solid rgba(34,197,94,0.2); }
+  .cm-cell.fp { background: rgba(245,158,11,0.08);  border: 1px solid rgba(245,158,11,0.2); }
+  .cm-cell.fn { background: rgba(56,189,248,0.08);  border: 1px solid rgba(56,189,248,0.2); }
+
+  .cm-val {
+    font-family: var(--display);
+    font-size: 24px;
+    color: var(--white);
+    letter-spacing: 1px;
+    line-height: 1;
+  }
+
+  .cm-lbl {
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+
+  /* Attack Scenario */
+  .attack-types {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .attack-type-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-radius: 4px;
+    background: var(--faint);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .attack-type-item:hover {
+    background: rgba(232,25,44,0.06);
+    border-color: var(--border-red);
+  }
+
+  .attack-type-item.active {
+    background: var(--red-dim);
+    border-color: var(--red);
+  }
+
+  .attack-type-name {
+    font-family: var(--body);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--white);
+    letter-spacing: 0.5px;
+  }
+
+  .attack-type-desc {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .atk-badge {
+    font-family: var(--mono);
+    font-size: 9px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    letter-spacing: 1px;
+    font-weight: 700;
+  }
+
+  .atk-badge.safe { background: rgba(34,197,94,0.12); color: var(--green); }
+  .atk-badge.warn { background: rgba(245,158,11,0.12); color: var(--amber); }
+  .atk-badge.atk  { background: var(--red-dim); color: var(--red); }
+
+  /* ── Inject Button ── */
+  .inject-btn {
+    width: 100%;
+    padding: 11px;
+    background: var(--red-dim);
+    border: 1px solid var(--red);
+    border-radius: 4px;
+    color: var(--red);
+    font-family: var(--display);
+    font-size: 16px;
+    letter-spacing: 3px;
+    cursor: pointer;
+    transition: all 0.25s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .inject-btn:hover:not(:disabled) {
+    background: rgba(232,25,44,0.25);
+    box-shadow: 0 0 20px rgba(232,25,44,0.35);
+    color: var(--white);
+  }
+
+  .inject-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    border-color: rgba(232,25,44,0.3);
+  }
+
+  .inject-btn.firing {
+    animation: btn-pulse 0.6s ease-in-out infinite;
+    color: var(--white);
+    background: rgba(232,25,44,0.25);
+  }
+
+  /* ── Scrollbar global ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-red); border-radius: 2px; }
+
+  /* ══ RESPONSIVE ══ */
+  @media (max-width: 900px) {
+    html, body { overflow: auto; }
+    .metrics-row { grid-template-columns: repeat(2, 1fr); }
+    .body-grid { grid-template-columns: 1fr; }
+    .header-right .status-chip:not(:first-child) { display: none; }
+    main { overflow: auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══ HEADER ══ -->
+<header>
+  <div class="logo">
+    <div class="logo-shield">
+      <svg viewBox="0 0 30 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M15 1L28 6.5V18C28 25 22 31 15 33C8 31 2 25 2 18V6.5L15 1Z" stroke="#e8192c" stroke-width="1.5" fill="rgba(232,25,44,0.1)"/>
+        <path d="M10 17L13.5 20.5L20 13.5" stroke="#e8192c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">COSMO INSECURITY</div>
+      <div class="logo-sub">SATELLITE DDOS DETECTION</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-chip">
+      <div class="pulse-dot"></div>
+      SYSTEM ONLINE
+    </div>
+    <div class="header-divider"></div>
+    <div class="status-chip" id="clock">—</div>
+    <div class="header-divider"></div>
+    <div class="status-chip">RF · 50 TREES</div>
+  </div>
+</header>
+
+<!-- ══ MAIN ══ -->
+<main>
+
+  <!-- Title -->
+  <div class="page-title">
+    <h1>LIVE <em>DDOS</em> DETECTION DASHBOARD</h1>
+    <p>CIC-DDoS2019 · Binary Classification: Benign vs SYN Flood · 99.45% Accuracy</p>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="metric-label">Model Accuracy</div>
+      <div class="metric-value green">99.45%</div>
+      <div class="metric-sub">182 test samples</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Packets Analyzed</div>
+      <div class="metric-value blue" id="pkt-count">0</div>
+      <div class="metric-sub">this session</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Attacks Detected</div>
+      <div class="metric-value red" id="attack-count">0</div>
+      <div class="metric-sub">SYN Flood events</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Training Samples</div>
+      <div class="metric-value amber">70,336</div>
+      <div class="metric-sub">79 flow features</div>
+    </div>
+  </div>
+
+  <!-- Body Grid -->
+  <div class="body-grid">
+
+    <!-- ── LEFT COLUMN ── -->
+    <div class="col-left">
+
+      <!-- Simulator -->
+      <div class="card sim-card">
+        <div class="card-title">Traffic Simulator</div>
+        <div class="traffic-controls">
+          <div class="control-group">
+            <label>PACKET RATE <span class="ctrl-val" id="pkt-rate-val">500</span></label>
+            <input type="range" id="pkt-rate" min="10" max="50000" value="500" oninput="updateSim()">
+          </div>
+          <div class="control-group">
+            <label>SYN RATIO <span class="ctrl-val" id="syn-ratio-val">5%</span></label>
+            <input type="range" id="syn-ratio" min="0" max="100" value="5" oninput="updateSim()">
+          </div>
+          <div class="control-group">
+            <label>FLOW DURATION <span class="ctrl-val" id="flow-dur-val">200ms</span></label>
+            <input type="range" id="flow-dur" min="1" max="5000" value="200" oninput="updateSim()">
+          </div>
+          <div class="control-group">
+            <label>BYTE RATE <span class="ctrl-val" id="byte-rate-val">50</span></label>
+            <input type="range" id="byte-rate" min="1" max="100000" value="50" oninput="updateSim()">
+          </div>
+        </div>
+        <button class="detect-btn" id="detect-btn" onclick="toggleDetection()">▶ START DETECTION</button>
+        <div class="detection-result" id="result-box">
+          <div class="result-label benign" id="result-label">AWAITING INPUT</div>
+          <div class="result-conf" id="result-conf">Adjust parameters and click Run Detection</div>
+        </div>
+      </div>
+
+      <!-- Live Feed -->
+      <div class="card feed-card">
+        <div class="card-title">Live Traffic Feed</div>
+        <div class="feed-header">
+          <span>TIME</span><span>SRC IP</span><span>DST IP</span><span>RATE</span><span>STATUS</span>
+        </div>
+        <div class="traffic-feed" id="traffic-feed"></div>
+      </div>
+
+    </div>
+
+    <!-- ── RIGHT COLUMN ── -->
+    <div class="col-right">
+
+      <!-- Timeline -->
+      <div class="card timeline-card">
+        <div class="card-title">Detection Timeline</div>
+        <div class="timeline-container">
+          <canvas id="timeline"></canvas>
+        </div>
+      </div>
+
+      <!-- Feature Importance -->
+      <div class="card features-card">
+        <div class="card-title">Top Feature Importances</div>
+        <div class="feature-bars" id="feature-bars"></div>
+      </div>
+
+      <!-- Confusion Matrix -->
+      <div class="card">
+        <div class="card-title">Confusion Matrix</div>
+        <div class="cm-grid">
+          <div class="cm-header"></div>
+          <div class="cm-header">Pred: BENIGN</div>
+          <div class="cm-header">Pred: ATTACK</div>
+          <div class="cm-row-label" style="font-size:9px;">True: BENIGN</div>
+          <div class="cm-cell tn"><div class="cm-val">74</div><div class="cm-lbl">TRUE NEG</div></div>
+          <div class="cm-cell fp"><div class="cm-val">1</div><div class="cm-lbl">FALSE POS</div></div>
+          <div class="cm-row-label" style="font-size:9px;">True: ATTACK</div>
+          <div class="cm-cell fn"><div class="cm-val">0</div><div class="cm-lbl">FALSE NEG</div></div>
+          <div class="cm-cell tp"><div class="cm-val">107</div><div class="cm-lbl">TRUE POS</div></div>
+        </div>
+      </div>
+
+      <!-- Attack Control -->
+      <div class="card">
+        <div class="card-title">Attack Injection</div>
+        <div style="font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:1px;margin-bottom:12px;line-height:1.7;">
+          System is monitoring normal traffic.<br>Click below to inject a SYN Flood burst.
+        </div>
+        <button class="inject-btn" id="inject-btn" onclick="injectAttack()">⚡ INJECT SYN FLOOD</button>
+        <div id="attack-status" style="margin-top:10px;">
+          <div class="phase-row" id="phase-normal" style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:4px;background:rgba(34,197,94,0.07);border:1px solid rgba(34,197,94,0.2);">
+            <div style="width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse-dot 2s ease-in-out infinite;flex-shrink:0;"></div>
+            <span style="font-family:var(--mono);font-size:9px;color:var(--green);letter-spacing:1px;">NORMAL TRAFFIC FLOWING</span>
+          </div>
+          <div class="phase-row" id="phase-attack" style="display:none;align-items:center;gap:8px;padding:7px 10px;border-radius:4px;background:var(--red-dim);border:1px solid var(--red);">
+            <div style="width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red);animation:pulse-dot 0.5s ease-in-out infinite;flex-shrink:0;"></div>
+            <span style="font-family:var(--mono);font-size:9px;color:var(--red);letter-spacing:1px;">⚠ SYN FLOOD IN PROGRESS</span>
+          </div>
+          <div class="phase-row" id="phase-mitigating" style="display:none;align-items:center;gap:8px;padding:7px 10px;border-radius:4px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);">
+            <div style="width:7px;height:7px;border-radius:50%;background:var(--amber);box-shadow:0 0 6px var(--amber);animation:pulse-dot 1s ease-in-out infinite;flex-shrink:0;"></div>
+            <span style="font-family:var(--mono);font-size:9px;color:var(--amber);letter-spacing:1px;">MITIGATING — DROPPING SYN</span>
+          </div>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:4px;">
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:var(--muted);">
+            <span>ATTACK DURATION</span><span id="atk-timer">—</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:var(--muted);">
+            <span>PEAK PACKET RATE</span><span id="atk-peak" style="color:var(--red);">—</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:var(--muted);">
+            <span>TIME TO DETECT</span><span id="atk-ttd" style="color:var(--amber);">—</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── Clock ──────────────────────────────────────────────────────
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toUTCString().split(' ').slice(4,5)[0] + ' UTC';
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── State ──────────────────────────────────────────────────────
+let pktCount = 0, attackCount = 0;
+let timelineData = new Array(60).fill(0);
+let attackTimelineData = new Array(60).fill(0);
+let autoInterval = null;
+let isRunning = false;
+
+// Attack injection state
+let attackActive = false;
+let attackTicksLeft = 0;
+let attackStartTime = null;
+let attackDetectedTime = null;
+let attackPeak = 0;
+const ATTACK_TICKS = 10; // ~12 seconds of attack
+
+// Normal traffic baseline
+const NORMAL = { pktRate: 420, synRatio: 4, flowDur: 280, byteRate: 60 };
+
+// ── Toggle start/stop ──────────────────────────────────────────
+function toggleDetection() {
+  if (isRunning) {
+    stopDetection();
+  } else {
+    startDetection();
+  }
+}
+
+function startDetection() {
+  isRunning = true;
+  const btn = document.getElementById('detect-btn');
+  btn.textContent = '■ STOP DETECTION';
+  btn.classList.add('stop-mode');
+  document.getElementById('inject-btn').disabled = false;
+  setSliders(NORMAL);
+  tick();
+  autoInterval = setInterval(tick, 1200);
+}
+
+function stopDetection() {
+  isRunning = false;
+  attackActive = false;
+  attackTicksLeft = 0;
+  clearInterval(autoInterval);
+  autoInterval = null;
+  const btn = document.getElementById('detect-btn');
+  btn.textContent = '▶ START DETECTION';
+  btn.classList.remove('stop-mode');
+  btn.classList.remove('attack-mode');
+  const box = document.getElementById('result-box');
+  const lbl = document.getElementById('result-label');
+  const conf = document.getElementById('result-conf');
+  box.className = 'detection-result';
+  lbl.className = 'result-label benign';
+  lbl.textContent = 'DETECTION STOPPED';
+  conf.textContent = 'Press Start Detection to resume monitoring';
+  resetPhaseUI('normal');
+  document.getElementById('inject-btn').disabled = true;
+  document.getElementById('inject-btn').classList.remove('firing');
+  document.getElementById('inject-btn').textContent = '⚡ INJECT SYN FLOOD';
+}
+
+// ── Inject attack ──────────────────────────────────────────────
+function injectAttack() {
+  if (!isRunning || attackActive) return;
+  attackActive      = true;
+  attackTicksLeft   = ATTACK_TICKS;
+  attackStartTime   = Date.now();
+  attackDetectedTime = null;
+  attackPeak        = 0;
+  document.getElementById('inject-btn').disabled = true;
+  document.getElementById('inject-btn').classList.add('firing');
+  document.getElementById('inject-btn').textContent = '⚡ ATTACK INJECTED';
+  resetPhaseUI('attack');
+  document.getElementById('atk-timer').textContent = '0s';
+  document.getElementById('atk-peak').textContent  = '—';
+  document.getElementById('atk-ttd').textContent   = '—';
+}
+
+// ── Main tick ──────────────────────────────────────────────────
+function tick() {
+  let pktRate, synRatio, flowDur, byteRate, isAttackTick;
+
+  if (attackActive && attackTicksLeft > 0) {
+    // Sine arc: ramps up, peaks, tapers naturally
+    const progress  = (ATTACK_TICKS - attackTicksLeft) / ATTACK_TICKS;
+    const intensity = Math.sin(progress * Math.PI);
+    pktRate  = Math.round(NORMAL.pktRate + intensity * (42000 - NORMAL.pktRate) + (Math.random()-0.5)*2000);
+    synRatio = Math.round(NORMAL.synRatio + intensity * (93 - NORMAL.synRatio));
+    flowDur  = Math.round(NORMAL.flowDur  - intensity * (NORMAL.flowDur - 4));
+    byteRate = Math.round(NORMAL.byteRate + intensity * (82000 - NORMAL.byteRate));
+    isAttackTick = true;
+    attackTicksLeft--;
+
+    // Update timer & peak
+    const elapsed = Math.round((Date.now() - attackStartTime) / 1000);
+    document.getElementById('atk-timer').textContent = elapsed + 's';
+    if (pktRate > attackPeak) {
+      attackPeak = pktRate;
+      document.getElementById('atk-peak').textContent = (attackPeak / 1000).toFixed(1) + 'K /s';
+    }
+
+    if (attackTicksLeft === 0) {
+      setTimeout(() => {
+        attackActive = false;
+        resetPhaseUI('mitigating');
+        setTimeout(() => {
+          resetPhaseUI('normal');
+          document.getElementById('inject-btn').disabled = false;
+          document.getElementById('inject-btn').classList.remove('firing');
+          document.getElementById('inject-btn').textContent = '⚡ INJECT SYN FLOOD';
+        }, 3000);
+      }, 600);
+    }
+  } else if (!attackActive) {
+    // Normal: slight variation around baseline
+    pktRate  = Math.round(NORMAL.pktRate  + (Math.random()-0.5)*120);
+    synRatio = Math.round(NORMAL.synRatio + (Math.random()-0.5)*3);
+    flowDur  = Math.round(NORMAL.flowDur  + (Math.random()-0.5)*60);
+    byteRate = Math.round(NORMAL.byteRate + (Math.random()-0.5)*20);
+    isAttackTick = false;
+  } else {
+    return;
+  }
+
+  setSliders({ pktRate, synRatio, flowDur, byteRate });
+
+  const result = classify(pktRate, synRatio, flowDur, byteRate);
+
+  // Record first detection during attack for TTD metric
+  if (isAttackTick && result.isAttack && !attackDetectedTime) {
+    attackDetectedTime = Date.now();
+    const ttd = ((attackDetectedTime - attackStartTime) / 1000).toFixed(1);
+    document.getElementById('atk-ttd').textContent = ttd + 's';
+  }
+
+  // Update result box
+  const box = document.getElementById('result-box');
+  const lbl = document.getElementById('result-label');
+  const conf = document.getElementById('result-conf');
+  const btn  = document.getElementById('detect-btn');
+  if (result.isAttack) {
+    box.className = 'detection-result attack';
+    lbl.className = 'result-label attack';
+    lbl.textContent = '⚠ SYN FLOOD DETECTED';
+    conf.textContent = 'Confidence: 90%+ · Mitigation: DROP SYN packets';
+    btn.classList.add('attack-mode');
+  } else {
+    box.className = 'detection-result';
+    lbl.className = 'result-label benign';
+    lbl.textContent = '✓ TRAFFIC BENIGN';
+    conf.textContent = 'Confidence: 95%+ · No action required';
+    btn.classList.remove('attack-mode');
+  }
+
+  pktCount += Math.floor(pktRate / 10);
+  if (result.isAttack) attackCount++;
+  document.getElementById('pkt-count').textContent    = pktCount.toLocaleString();
+  document.getElementById('attack-count').textContent = attackCount;
+
+  addFeedRow(pktRate, synRatio, result.isAttack);
+  timelineData.push(Math.min(pktRate, 50000));
+  attackTimelineData.push(result.isAttack ? Math.min(pktRate, 50000) : 0);
+  if (timelineData.length > 60) { timelineData.shift(); attackTimelineData.shift(); }
+  drawTimeline();
+}
+
+// ── Helpers ────────────────────────────────────────────────────
+function setSliders({ pktRate, synRatio, flowDur, byteRate }) {
+  document.getElementById('pkt-rate').value  = pktRate;
+  document.getElementById('syn-ratio').value = synRatio;
+  document.getElementById('flow-dur').value  = flowDur;
+  document.getElementById('byte-rate').value = byteRate;
+  document.getElementById('pkt-rate-val').textContent  = Number(pktRate).toLocaleString();
+  document.getElementById('syn-ratio-val').textContent = synRatio + '%';
+  document.getElementById('flow-dur-val').textContent  = flowDur + 'ms';
+  document.getElementById('byte-rate-val').textContent = Number(byteRate).toLocaleString();
+}
+
+function resetPhaseUI(phase) {
+  document.getElementById('phase-normal').style.display     = phase === 'normal'     ? 'flex' : 'none';
+  document.getElementById('phase-attack').style.display     = phase === 'attack'     ? 'flex' : 'none';
+  document.getElementById('phase-mitigating').style.display = phase === 'mitigating' ? 'flex' : 'none';
+}
+
+function updateSim() {
+  document.getElementById('pkt-rate-val').textContent  = Number(document.getElementById('pkt-rate').value).toLocaleString();
+  document.getElementById('syn-ratio-val').textContent = document.getElementById('syn-ratio').value + '%';
+  document.getElementById('flow-dur-val').textContent  = document.getElementById('flow-dur').value + 'ms';
+  document.getElementById('byte-rate-val').textContent = Number(document.getElementById('byte-rate').value).toLocaleString();
+}
+
+// ── Detection logic ────────────────────────────────────────────
+function classify(pktRate, synRatio, flowDur, byteRate) {
+  let score = 0;
+  if (pktRate  > 5000)  score += 35;
+  if (synRatio > 40)    score += 40;
+  if (flowDur  < 20)    score += 15;
+  if (byteRate > 10000) score += 10;
+  const confidence = Math.min(99, score);
+  return {
+    isAttack:   score >= 50,
+    confidence: score >= 50 ? confidence : (100 - confidence),
+  };
+}
+
+// ── Feed ───────────────────────────────────────────────────────
+function randIP() {
+  return Array.from({length:4}, () => Math.floor(Math.random()*255)).join('.');
+}
+
+function addFeedRow(pktRate, synRatio, isAttack) {
+  const feed = document.getElementById('traffic-feed');
+  const time = new Date().toTimeString().split(' ')[0];
+  const row  = document.createElement('div');
+  row.className = 'feed-row' + (isAttack ? ' attack-row' : '');
+  const rate = pktRate > 1000 ? (pktRate/1000).toFixed(1)+'K' : pktRate;
+  row.innerHTML = `
+    <span class="feed-col">${time}</span>
+    <span class="feed-col hl">${randIP()}</span>
+    <span class="feed-col">192.168.0.1</span>
+    <span class="feed-col">${rate}/s</span>
+    <span class="badge ${isAttack ? 'attack' : 'benign'}">${isAttack ? 'ATTACK' : 'SAFE'}</span>
+  `;
+  feed.insertBefore(row, feed.firstChild);
+  if (feed.children.length > 30) feed.removeChild(feed.lastChild);
+}
+
+// ── Timeline ───────────────────────────────────────────────────
+function drawTimeline() {
+  const canvas = document.getElementById('timeline');
+  const dpr  = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width  = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  canvas.style.width  = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = (H / 4) * i;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  const max  = Math.max(...timelineData, 1);
+  const step = W / (timelineData.length - 1);
+
+  // Benign area
+  ctx.beginPath();
+  timelineData.forEach((v, i) => {
+    const x = i * step, y = H - (v / max) * (H - 8);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.lineTo((timelineData.length-1)*step, H);
+  ctx.lineTo(0, H); ctx.closePath();
+  const g1 = ctx.createLinearGradient(0, 0, 0, H);
+  g1.addColorStop(0, 'rgba(255,255,255,0.08)');
+  g1.addColorStop(1, 'rgba(255,255,255,0.01)');
+  ctx.fillStyle = g1; ctx.fill();
+
+  ctx.beginPath();
+  timelineData.forEach((v, i) => {
+    const x = i * step, y = H - (v / max) * (H - 8);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 1.5; ctx.stroke();
+
+  // Attack area
+  ctx.beginPath();
+  attackTimelineData.forEach((v, i) => {
+    const x = i * step, y = H - (v / max) * (H - 8);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.lineTo((attackTimelineData.length-1)*step, H);
+  ctx.lineTo(0, H); ctx.closePath();
+  const g2 = ctx.createLinearGradient(0, 0, 0, H);
+  g2.addColorStop(0, 'rgba(232,25,44,0.35)');
+  g2.addColorStop(1, 'rgba(232,25,44,0.02)');
+  ctx.fillStyle = g2; ctx.fill();
+
+  ctx.beginPath();
+  attackTimelineData.forEach((v, i) => {
+    const x = i * step, y = H - (v / max) * (H - 8);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = 'rgba(232,25,44,0.85)';
+  ctx.lineWidth = 2; ctx.stroke();
+}
+
+// ── Feature Importance ─────────────────────────────────────────
+const features = [
+  { name: 'Fwd Pkt Len Max',  pct: 18.3, color: '#e8192c' },
+  { name: 'Pkt Len Std',      pct: 14.1, color: '#e8192c' },
+  { name: 'Flow IAT Std',     pct: 11.8, color: '#f59e0b' },
+  { name: 'Pkt Len Var',      pct: 10.2, color: '#f59e0b' },
+  { name: 'Fwd IAT Total',    pct: 8.7,  color: '#e8192c' },
+  { name: 'Bwd Pkt Len Max',  pct: 7.4,  color: '#38bdf8' },
+  { name: 'Flow Duration',    pct: 6.9,  color: '#38bdf8' },
+  { name: 'SYN Flag Count',   pct: 6.1,  color: '#22c55e' },
+  { name: 'Fwd Pkt/s',        pct: 5.3,  color: '#e8192c' },
+  { name: 'Bwd Pkt/s',        pct: 4.8,  color: '#f59e0b' },
+];
+
+const featureBars = document.getElementById('feature-bars');
+features.forEach(f => {
+  const row = document.createElement('div');
+  row.className = 'feature-row';
+  row.innerHTML = `
+    <div class="feature-name">${f.name}</div>
+    <div class="feature-bar-bg">
+      <div class="feature-bar-fill" style="width:0%;background:${f.color};box-shadow:0 0 5px ${f.color}60;" data-w="${f.pct}"></div>
+    </div>
+    <div class="feature-pct">${f.pct}%</div>
+  `;
+  featureBars.appendChild(row);
+});
+setTimeout(() => {
+  document.querySelectorAll('.feature-bar-fill').forEach(el => {
+    el.style.width = el.dataset.w + '%';
+  });
+}, 300);
+
+// ── Init ───────────────────────────────────────────────────────
+drawTimeline();
+window.addEventListener('resize', drawTimeline);
+setSliders(NORMAL);
+document.getElementById('inject-btn').disabled = true;
+</script>
+</body>
+</html>
